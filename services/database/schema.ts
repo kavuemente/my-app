@@ -292,14 +292,15 @@ export const DEFAULT_ROLES = [
 ];
 
 // Default admin user
+
 export const DEFAULT_ADMIN = {
   user_id: 'user_admin',
   name: 'Admin User',
   username: 'admin',
   // This is a hashed version of 'password' - in production, generate this properly
-  password_hash: '$2a$10$rjB/MYj/H1XpPFrXmQ9vUOJXr5m3QL.gUzLLH1z5XS5U4.Dv8ZQYi', 
+  password_hash: '$2a$12$l6xwLDTW.GYuDVnqr720ZuU6HiM/yeGMO3tTMgNLNf7k132b1YQ/O', 
   role: 'role_admin',
   contact: '123-456-7890',
-  email: 'admin@luhega.com',
+  email: 'admin@luhegaautospare.com',
   branch: 'Headquarters'
 };

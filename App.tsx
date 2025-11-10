@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
-import { initDatabase, seedDemoData } from './services/databaseHelper';
+import { initDatabase, seedInitialData } from './services/database/dbHelper';
 import { initializeApi } from './services/API/apiClient';
 import { SplashScreen } from 'expo-router';
 import { Provider as PaperProvider } from 'react-native-paper';
@@ -22,7 +22,7 @@ function App() {
 
         // Initialize the database and seed demo data
         await initDatabase();
-        await seedDemoData();
+        await seedInitialData();
 
         // Artificially delay for a smoother startup experience
         await new Promise((resolve) => setTimeout(resolve, 500));

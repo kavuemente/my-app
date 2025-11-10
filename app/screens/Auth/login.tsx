@@ -1,227 +1,390 @@
 import React, { useState } from 'react';
-import { StyleSheet, View, TouchableOpacity, Image, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import {
+  StyleSheet,
+  TouchableOpacity,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator,
+  ScrollView,
+  Text,
+  View, // Tumebadilisha ThemedView na View ya kawaida ili kuzuia makosa
+} from 'react-native';
+import Toast from 'react-native-toast-message'; 
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import bcrypt from 'bcryptjs';
 
-import { ThemedView } from '@/components/themed-view';
-import { ThemedText } from '@/components/themed-text';
+// Internal Components/Utilities (Bado unaitaji kuweka import hii)
+import { ThemedView } from '@/components/themed-view'; 
+// REPOSITORY IMPORT
+import { userRepository } from '@/services/database/repositories'; 
+
+// --- STYLING CONSTANTS (Exported for reusability) ---
+// Rangi ya Background ya Skrini ya Ku-Login
+export const LOGIN_BACKGROUND_COLOR = '#121212'; 
+
+const COLORS = {
+  LOGIN_SCREEN_BACKGROUND: LOGIN_BACKGROUND_COLOR,
+  CARD_BACKGROUND: '#1E1E1E',
+  PRIMARY_COLOR: '#03DAC6',
+  ACCENT_COLOR: '#BB86FC',
+  TEXT_COLOR_HIGH: 'white',
+  TEXT_COLOR_LOW: '#A0A0A0',
+  INPUT_BORDER: '#3A3A3A',
+  BUTTON_TEXT: '#121212',
+};
+
+// ... Toast Utility Functions (ShowToastParams, ShowToast, n.k.) ...
+// Functions hizi zimeachwa kama zilivyo kwa sababu hazina hitilafu
+interface ToastOptions {
+  type: 'success' | 'error' | 'info';
+  text1: string;
+  text2: string;
+  position?: 'top' | 'bottom';
+  visibilityTime?: number;
+}
+
+interface ShowToastParams {
+  type: ToastOptions['type'];
+  title: string;
+  message: string;
+}
+
+const showToast = ({ type, title, message }: ShowToastParams): void => {
+  const options: ToastOptions = {
+    type,
+    text1: title,
+    text2: message,
+    position: 'top',
+    visibilityTime: 4000,
+  };
+  Toast.show(options);
+};
+
 
 export default function LoginScreen() {
-  const [email, setEmail] = useState('');
+  // Sasa zinatumia string tupu, zikihitaji kujazwa na mtumiaji kutoka database
+  const [username, setUsername] = useState(''); 
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleLogin = () => {
-    if (!email || !password) {
-      alert('Please enter both email and password');
+  const handleLogin = async () => {
+    if (!username || !password) {
+      showToast({ type: 'error', title: 'Missing Field', message: 'Please enter both username and password.' });
       return;
     }
 
     setIsLoading(true);
-    
-    // Simulate API call
-    setTimeout(() => {
+    try {
+      // MANTIKI SAHIHI: Tafuta mtumiaji kwa username kutoka DATABASE
+      const user = await userRepository.findByUsername(username); 
+
+      if (!user) {
+        // Hili litaonyeshwa ikiwa mtumiaji haonekani kabisa kwenye DB
+        showToast({ type: 'error', title: 'Login Failed', message: 'Incorrect username or password.' });
+        return;
+      }
+
+      // Linganisha password iliyojazwa na password_hash iliyo kwenye DB
+      const isMatch = bcrypt.compareSync(password, user.password_hash);
+
+      if (isMatch) {
+        // Logi imefanikiwa
+        await userRepository.updateLastLogin(user.user_id);
+        showToast({ type: 'success', title: 'Success', message: `Welcome back, ${user.name.split(' ')[0]}!` });
+        router.replace('/(tabs)');
+      } else {
+        // Password si sahihi
+        showToast({ type: 'error', title: 'Login Failed', message: 'Incorrect username or password.' });
+      }
+    } catch (error) {
+      // Makosa ya Database au Mfumo
+      console.error('Login error:', error);
+      showToast({ type: 'error', title: 'System Error', message: 'Login failed due to a system or database error.' });
+    } finally {
       setIsLoading(false);
-      // Navigate to the main app
-      router.replace('/(tabs)');
-    }, 1500);
+    }
   };
 
   return (
-    <KeyboardAvoidingView 
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={styles.container}
-    >
-      <ThemedView style={styles.logoContainer}>
-        <MaterialCommunityIcons name="car-cog" size={60} color="#2196F3" />
-        <ThemedText style={styles.logoText}>Luhega</ThemedText>
-        <ThemedText style={styles.subLogoText}>Auto Spare Ledger</ThemedText>
-      </ThemedView>
+    // Tumebakisha ThemedView moja tu nje, huku tukiweka rangi ya background
+    <ThemedView style={{ flex: 1, backgroundColor: COLORS.LOGIN_SCREEN_BACKGROUND }}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.container}
+      >
+        <ScrollView contentContainerStyle={styles.scrollContainer}>
+          {/* View ya kawaida badala ya ThemedView */}
+          <View style={styles.contentWrapper}> 
+            
+            {/* LOGO SECTION */}
+            <View style={styles.logoContainer}>
+              <MaterialCommunityIcons
+                name="car-cog"
+                size={60}
+                color={COLORS.PRIMARY_COLOR}
+              />
+              <Text style={styles.logoText}>Luhega</Text> 
+              <Text style={styles.subLogoText}>
+                Auto Spare Ledger
+              </Text>
+            </View>
 
-      <ThemedView style={styles.formContainer}>
-        <ThemedText type="subtitle" style={styles.welcomeText}>Welcome Back</ThemedText>
-        <ThemedText style={styles.subtitleText}>Sign in to continue to your account</ThemedText>
+            {/* FORM SECTION */}
+            <View style={styles.formContainer}>
+              <Text style={[styles.welcomeText, { fontSize: 28, fontWeight: 'bold' }]}>
+                Welcome Back 👋
+              </Text> 
+              <Text style={styles.subtitleText}>
+                Sign in to continue to your account
+              </Text>
 
-        <ThemedView style={styles.inputContainer}>
-          <MaterialCommunityIcons name="email-outline" size={20} color="#757575" style={styles.inputIcon} />
-          <TextInput
-            style={styles.input}
-            placeholder="Email Address"
-            placeholderTextColor="#9E9E9E"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            keyboardType="email-address"
-          />
-        </ThemedView>
+              {/* USERNAME INPUT */}
+              <View style={styles.inputContainer}>
+                <MaterialCommunityIcons
+                  name="account-circle-outline"
+                  size={20}
+                  color={COLORS.TEXT_COLOR_LOW}
+                  style={styles.inputIcon}
+                />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Username"
+                  placeholderTextColor={COLORS.TEXT_COLOR_LOW}
+                  value={username}
+                  onChangeText={setUsername}
+                  autoCapitalize="none"
+                  keyboardType="default"
+                  editable={!isLoading}
+                />
+              </View>
 
-        <ThemedView style={styles.inputContainer}>
-          <MaterialCommunityIcons name="lock-outline" size={20} color="#757575" style={styles.inputIcon} />
-          <TextInput
-            style={styles.input}
-            placeholder="Password"
-            placeholderTextColor="#9E9E9E"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry={!showPassword}
-          />
-          <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
-            <MaterialCommunityIcons
-              name={showPassword ? "eye-off-outline" : "eye-outline"}
-              size={20}
-              color="#757575"
-            />
+              {/* PASSWORD INPUT */}
+              <View style={styles.inputContainer}>
+                <MaterialCommunityIcons
+                  name="lock-outline"
+                  size={20}
+                  color={COLORS.TEXT_COLOR_LOW}
+                  style={styles.inputIcon}
+                />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Password"
+                  placeholderTextColor={COLORS.TEXT_COLOR_LOW}
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry={!showPassword}
+                  editable={!isLoading}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowPassword(!showPassword)}
+                  disabled={isLoading}
+                >
+                  <MaterialCommunityIcons
+                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                    size={20}
+                    color={COLORS.TEXT_COLOR_LOW}
+                  />
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity style={styles.forgotPasswordContainer} disabled={isLoading}>
+                <Text style={styles.forgotPasswordText}>
+                  Forgot Password?
+                </Text>
+              </TouchableOpacity>
+
+              {/* LOGIN BUTTON */}
+              <TouchableOpacity
+                style={[styles.loginButton, isLoading && styles.loginButtonDisabled]}
+                onPress={handleLogin}
+                disabled={isLoading}
+              >
+                {isLoading ? (
+                  <ActivityIndicator color={COLORS.BUTTON_TEXT} size="small" />
+                ) : (
+                  <Text style={styles.loginButtonText}>Sign In</Text> 
+                )}
+              </TouchableOpacity>
+
+              {/* DIVIDER */}
+              <View style={styles.divider}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>OR</Text> 
+                <View style={styles.dividerLine} />
+              </View>
+
+              {/* OTP BUTTON */}
+              <TouchableOpacity style={styles.otpButton} disabled={isLoading}>
+                <MaterialCommunityIcons
+                  name="cellphone-message"
+                  size={20}
+                  color={COLORS.ACCENT_COLOR}
+                />
+                <Text style={styles.otpButtonText}>
+                  Sign In with OTP
+                </Text> 
+              </TouchableOpacity>
+            </View>
+          </View>
+        </ScrollView>
+
+        {/* FOOTER SECTION */}
+        <View style={styles.footerContainer}>
+          <Text style={styles.footerText}>
+            Don&apos;t have an account?{' '}
+          </Text> 
+          <TouchableOpacity disabled={isLoading}>
+            <Text style={styles.signUpText}>Contact Admin</Text> 
           </TouchableOpacity>
-        </ThemedView>
+        </View>
 
-        <TouchableOpacity style={styles.forgotPasswordContainer}>
-          <ThemedText style={styles.forgotPasswordText}>Forgot Password?</ThemedText>
-        </TouchableOpacity>
-
-        <TouchableOpacity 
-          style={[styles.loginButton, isLoading && styles.loginButtonDisabled]} 
-          onPress={handleLogin}
-          disabled={isLoading}
-        >
-          {isLoading ? (
-            <ThemedText style={styles.loginButtonText}>Signing In...</ThemedText>
-          ) : (
-            <ThemedText style={styles.loginButtonText}>Sign In</ThemedText>
-          )}
-        </TouchableOpacity>
-
-        <ThemedView style={styles.divider}>
-          <ThemedView style={styles.dividerLine} />
-          <ThemedText style={styles.dividerText}>OR</ThemedText>
-          <ThemedView style={styles.dividerLine} />
-        </ThemedView>
-
-        <TouchableOpacity style={styles.otpButton}>
-          <MaterialCommunityIcons name="cellphone-message" size={20} color="#2196F3" />
-          <ThemedText style={styles.otpButtonText}>Sign In with OTP</ThemedText>
-        </TouchableOpacity>
-      </ThemedView>
-
-      <ThemedView style={styles.footerContainer}>
-        <ThemedText style={styles.footerText}>Don&apos;t have an account? </ThemedText>
-        <TouchableOpacity>
-          <ThemedText style={styles.signUpText}>Contact Admin</ThemedText>
-        </TouchableOpacity>
-      </ThemedView>
-    </KeyboardAvoidingView>
+        <Toast /> 
+      </KeyboardAvoidingView>
+    </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
+  // --- CONTAINER & SCROLL ---
   container: {
     flex: 1,
-    justifyContent: 'space-between',
   },
+  scrollContainer: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingVertical: 40,
+  },
+  contentWrapper: {
+    backgroundColor: COLORS.LOGIN_SCREEN_BACKGROUND,
+  },
+  // --- LOGO ---
   logoContainer: {
     alignItems: 'center',
-    marginTop: 60,
+    marginBottom: 30,
+    backgroundColor: 'transparent', 
   },
   logoText: {
     fontSize: 32,
     fontWeight: 'bold',
     marginTop: 8,
+    color: COLORS.TEXT_COLOR_HIGH,
   },
   subLogoText: {
     fontSize: 16,
-    opacity: 0.7,
+    color: COLORS.TEXT_COLOR_LOW,
   },
+  // --- FORM ---
   formContainer: {
     paddingHorizontal: 24,
+    backgroundColor: 'transparent', 
   },
   welcomeText: {
-    fontSize: 24,
     marginBottom: 8,
     textAlign: 'center',
+    color: COLORS.TEXT_COLOR_HIGH,
   },
   subtitleText: {
     textAlign: 'center',
-    marginBottom: 24,
-    opacity: 0.7,
+    marginBottom: 30,
+    fontSize: 14,
+    color: COLORS.TEXT_COLOR_LOW,
   },
+  // --- INPUTS ---
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#E0E0E0',
-    borderRadius: 8,
-    height: 50,
-    paddingHorizontal: 12,
+    borderRadius: 10,
+    height: 55,
+    paddingHorizontal: 16,
     marginBottom: 16,
+    borderColor: COLORS.INPUT_BORDER,
+    backgroundColor: COLORS.CARD_BACKGROUND,
   },
   inputIcon: {
-    marginRight: 8,
+    marginRight: 12,
   },
   input: {
     flex: 1,
-    height: 50,
-    color: '#212121',
+    height: 55,
+    fontSize: 16,
+    color: COLORS.TEXT_COLOR_HIGH,
   },
+  // --- LINKS ---
   forgotPasswordContainer: {
     alignItems: 'flex-end',
-    marginBottom: 24,
+    marginBottom: 30,
   },
   forgotPasswordText: {
-    color: '#2196F3',
+    fontWeight: '600',
+    color: COLORS.ACCENT_COLOR,
   },
+  // --- BUTTONS ---
   loginButton: {
-    backgroundColor: '#2196F3',
-    height: 50,
-    borderRadius: 8,
+    height: 55,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: COLORS.PRIMARY_COLOR,
   },
   loginButtonDisabled: {
-    backgroundColor: '#90CAF9',
+    opacity: 0.6,
   },
   loginButtonText: {
-    color: '#FFFFFF',
+    color: COLORS.BUTTON_TEXT,
     fontWeight: 'bold',
-    fontSize: 16,
-  },
-  divider: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 24,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: '#E0E0E0',
-  },
-  dividerText: {
-    marginHorizontal: 16,
-    color: '#9E9E9E',
+    fontSize: 18,
   },
   otpButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 50,
-    borderWidth: 1,
-    borderColor: '#2196F3',
-    borderRadius: 8,
+    height: 55,
+    borderWidth: 2,
+    borderRadius: 10,
+    borderColor: COLORS.ACCENT_COLOR,
   },
   otpButtonText: {
-    color: '#2196F3',
     fontWeight: 'bold',
     marginLeft: 8,
+    fontSize: 16,
+    color: COLORS.ACCENT_COLOR,
   },
+  // --- DIVIDER ---
+  divider: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 30,
+    backgroundColor: 'transparent',
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: COLORS.INPUT_BORDER,
+  },
+  dividerText: {
+    marginHorizontal: 16,
+    fontSize: 14,
+    fontWeight: '500',
+    color: COLORS.TEXT_COLOR_LOW,
+  },
+  // --- FOOTER ---
   footerContainer: {
     flexDirection: 'row',
     justifyContent: 'center',
-    padding: 24,
+    padding: 20,
+    backgroundColor: COLORS.LOGIN_SCREEN_BACKGROUND,
   },
   footerText: {
-    color: '#757575',
+    fontSize: 14,
+    color: COLORS.TEXT_COLOR_LOW,
   },
   signUpText: {
-    color: '#2196F3',
     fontWeight: 'bold',
+    fontSize: 14,
+    color: COLORS.ACCENT_COLOR,
   },
 });

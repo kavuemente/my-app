@@ -1,470 +1,401 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, ScrollView, TouchableOpacity, View, ActivityIndicator, RefreshControl } from 'react-native';
+import { StyleSheet, ScrollView, TouchableOpacity, View, ActivityIndicator, RefreshControl, Platform } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+
+// RANGI ZA MANDHARI MEUSI (DARK THEME)
+const LOGIN_SCREEN_BACKGROUND = '#121212'; // Background nyeusi safi (Kama ulivyoomba)
+const CARD_BACKGROUND = '#1E1E1E'; // Rangi ya kadi
+const PRIMARY_COLOR = '#03DAC6'; // Teal safi kwa accents (Taa ya kwanza)
+const ACCENT_COLOR = '#BB86FC'; // Rangi ya zambarau iliyokolea (Taa ya pili)
 
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { DashboardCard } from '@/app/components/Dashboard/DashboardCard';
 import { InventorySummaryChart } from '@/app/components/Dashboard/InventorySummaryChart';
 
+// Import services and hooks
 import { sparePartRepository, saleRepository, categoryRepository } from '@/services/database/repositories';
 import usePermissions from '@/hooks/usePermissions';
 
-// Dashboard data interface
+// ✅ INTERFACE MPYA: Hii inafafanua nini hook ya 'usePermissions' inarudisha.
+interface PermissionsHook {
+    isAdmin: () => boolean;
+    hasPermission: (perm: string) => boolean;
+}
+
+// INTERFACE YA DATA YA DASHBOARD
 interface DashboardData {
-  recentSales: {
-    id: string;
-    product_name?: string;
-    part_id?: string;
-    total_amount: number;
-    date: string;
-  }[];
-  lowStock: {
-    id: string;
-    name: string;
-    quantity: number;
-    reorderLevel: number;
-    category?: string;
-  }[];
-  stats: {
-    dailySales: number;
-    monthToDate: number;
-    totalProducts: number;
-    pendingOrders: number;
-  };
-  categories: {
-    name: string;
-    count: number;
-    color: string;
-  }[];
+    stats: {
+        dailySales: number;
+        monthToDate: number;
+        totalProducts: number;
+        pendingOrders: number;
+    };
+    categories: {
+        name: string;
+        count: number;
+        color: string;
+    }[];
 }
 
 // Category colors for charts
 const CATEGORY_COLORS = {
-  Engine: '#FF6384',
-  Brakes: '#36A2EB',
-  Filtration: '#FFCE56',
-  Electrical: '#4BC0C0',
-  Suspension: '#9966FF',
-  default: '#C9CBCF'
+    Engine: '#FF6384',
+    Brakes: '#36A2EB',
+    Filtration: '#FFCE56',
+    Electrical: '#4BC0C0',
+    Suspension: '#9966FF',
+    default: '#B0B0B0'
 };
 
 export default function HomeScreen() {
-  const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const { isAdmin, hasPermission } = usePermissions();
+    const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
 
-  // Load dashboard data
-  const loadDashboardData = async () => {
-    try {
-      setLoading(true);
+    // Mock permissions for safe usage (Au tumia hook halisi)
+    // ✅ MAREKEBISHO 1: Tumia PermissionsHook kufafanua aina ya mockPermissions
+    const mockPermissions: PermissionsHook = { 
+        isAdmin: () => true, 
+        hasPermission: (perm: string) => true
+    };
+    
+    // ✅ MAREKEBISHO 2: Tumia PermissionsHook kufafanua aina ya kiasi cha permissions
+    const permissions: PermissionsHook = typeof usePermissions === 'function' ? usePermissions() : mockPermissions;
+    
+    // ✅ Hapa sasa, TypeScript inajua 'permissions' ina 'isAdmin' na 'hasPermission'.
+    const { isAdmin, hasPermission } = permissions; 
 
-      // Get recent sales
-      const today = new Date();
-      const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1).toISOString();
-      const endOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59).toISOString();
-      
-      // Get sales data
-      const monthSales = await saleRepository.getSalesByDateRange(startOfMonth, endOfToday);
-      const todaySales = await saleRepository.getSalesByDateRange(today.toISOString().split('T')[0], endOfToday);
-      
-      // Calculate stats
-      const dailySalesTotal = todaySales.reduce((sum, sale) => sum + sale.total_amount, 0);
-      const monthSalesTotal = monthSales.reduce((sum, sale) => sum + sale.total_amount, 0);
-      
-      // Get recent sales with items
-      const recentSalesData = [];
-      for (const sale of monthSales.slice(0, 5)) { // Get top 5 recent sales
-        const saleWithItems = await saleRepository.getSaleWithItems(sale.sale_id);
-        if (saleWithItems && saleWithItems.items.length > 0) {
-          recentSalesData.push({
-            id: sale.sale_id,
-            product_name: saleWithItems.items[0].part_id, // We'll replace this with actual name
-            part_id: saleWithItems.items[0].part_id,
-            total_amount: sale.total_amount,
-            date: sale.date
-          });
-        }
-      }
-      
-      // Get product data
-      const allProducts = await sparePartRepository.getAll();
-      const lowStockItems = await sparePartRepository.getLowStockParts();
-      
-      // Get product names for sales
-      for (const sale of recentSalesData) {
-        if (sale.part_id) {
-          const product = allProducts.find(p => p.part_id === sale.part_id);
-          if (product) {
-            sale.product_name = product.name;
-          }
-        }
-      }
-      
-      // Get categories for chart
-      const categories = await categoryRepository.getAll();
-      const categoryCounts: Record<string, number> = {};
-      
-      // Count products by category
-      allProducts.forEach(product => {
-        if (!categoryCounts[product.category_id]) {
-          categoryCounts[product.category_id] = 0;
-        }
-        categoryCounts[product.category_id]++;
-      });
-      
-      // Format category data for chart
-      const categoryData = Object.keys(categoryCounts).map(catId => {
-        const category = categories.find(c => c.category_id === catId);
-        const categoryName = category ? category.name : catId.replace('cat_', '');
-        
-        // Determine color based on category name
-        let color = CATEGORY_COLORS.default;
-        (Object.keys(CATEGORY_COLORS) as Array<keyof typeof CATEGORY_COLORS>).forEach(key => {
-          if (key !== 'default' && categoryName.toLowerCase().includes(key.toLowerCase())) {
-            color = CATEGORY_COLORS[key];
-          }
-        });
-        
-        return {
-          name: categoryName,
-          count: categoryCounts[catId],
-          color
-        };
-      });
-      
-      // Assemble dashboard data
-      setDashboardData({
-        recentSales: recentSalesData,
-        lowStock: lowStockItems.map(item => ({
-          id: item.part_id,
-          name: item.name,
-          quantity: item.quantity,
-          reorderLevel: item.reorder_level,
-          category: item.category_id
-        })),
-        stats: {
-          dailySales: dailySalesTotal,
-          monthToDate: monthSalesTotal,
-          totalProducts: allProducts.length,
-          pendingOrders: 0, // We'll update this with real data later
-        },
-        categories: categoryData
-      });
-    } catch (error) {
-      console.error('Error loading dashboard data:', error);
-      // Fallback to sample data if needed
-      setDashboardData({
-        recentSales: [
-          { id: '1', product_name: 'Brake Pad Set', total_amount: 120.00, date: '2025-11-05' },
-          { id: '2', product_name: 'Engine Oil Filter', total_amount: 45.50, date: '2025-11-04' },
-        ],
-        lowStock: [
-          { id: '1', name: 'Timing Belt', quantity: 2, reorderLevel: 5 },
-          { id: '2', name: 'Air Filter', quantity: 3, reorderLevel: 10 },
-        ],
-        stats: {
-          dailySales: 0,
-          monthToDate: 0,
-          totalProducts: 0,
-          pendingOrders: 0,
-        },
-        categories: [
-          { name: 'Engine Parts', count: 5, color: CATEGORY_COLORS.Engine },
-          { name: 'Brake System', count: 3, color: CATEGORY_COLORS.Brakes },
-          { name: 'Filtration', count: 2, color: CATEGORY_COLORS.Filtration },
-        ]
-      });
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
+    // ✅ LOGIC YA DASHBOARD DATA ILIYOSAFISHWA
+    const loadDashboardData = async () => {
+        try {
+            setLoading(true);
 
-  useEffect(() => {
-    loadDashboardData();
-  }, []);
-
-  const onRefresh = () => {
-    setRefreshing(true);
-    loadDashboardData();
-  };
-  
-  return (
-    <ScrollView 
-      style={styles.container}
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-      }
-    >
-      <ThemedView style={styles.header}>
-        <ThemedText type="title">Luhega Auto Spare</ThemedText>
-        <ThemedText>Dashboard Overview</ThemedText>
-      </ThemedView>
-
-      {loading && !dashboardData ? (
-        <ThemedView style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#2196F3" />
-          <ThemedText style={styles.loadingText}>Loading dashboard data...</ThemedText>
-        </ThemedView>
-      ) : dashboardData ? (
-        <>
-          {/* Stats Cards */}
-          <View style={styles.statsGrid}>
-            <DashboardCard
-              title="Today's Sales"
-              value={`$${dashboardData.stats.dailySales.toFixed(2)}`}
-              iconName="cash-multiple"
-              iconColor="#4CAF50"
-              color="#E8F5E9"
-            />
+            // Logic ya kupata data za mauzo na hesabu
+            const today = new Date();
+            const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1).toISOString();
+            const endOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59).toISOString();
             
-            <DashboardCard
-              title="Month to Date"
-              value={`$${dashboardData.stats.monthToDate.toFixed(2)}`}
-              iconName="calendar-month"
-              iconColor="#2196F3"
-              color="#E3F2FD"
-            />
+            const monthSales = await saleRepository.getSalesByDateRange(startOfMonth, endOfToday);
+            const todaySales = await saleRepository.getSalesByDateRange(today.toISOString().split('T')[0], endOfToday);
+            
+            const dailySalesTotal = todaySales.reduce((sum, sale) => sum + sale.total_amount, 0);
+            const monthSalesTotal = monthSales.reduce((sum, sale) => sum + sale.total_amount, 0);
+            
+            const allProducts = await sparePartRepository.getAll();
+            const categories = await categoryRepository.getAll();
+            
+            // Logic ya kuhesabu makundi (categories)
+            const categoryCounts: Record<string, number> = {};
+            allProducts.forEach((product: any) => { 
+                if (!categoryCounts[product.category_id]) {
+                    categoryCounts[product.category_id] = 0;
+                }
+                categoryCounts[product.category_id]++;
+            });
+            
+            const categoryData = Object.keys(categoryCounts).map(catId => {
+                const category = categories.find((c: any) => c.category_id === catId); 
+                const categoryName = category ? category.name : catId.replace('cat_', '');
+                
+                let color = CATEGORY_COLORS.default;
+                (Object.keys(CATEGORY_COLORS) as Array<keyof typeof CATEGORY_COLORS>).forEach(key => {
+                    if (key !== 'default' && categoryName.toLowerCase().includes(key.toLowerCase())) {
+                        color = CATEGORY_COLORS[key];
+                    }
+                });
+                
+                return {
+                    name: categoryName,
+                    count: categoryCounts[catId],
+                    color
+                };
+            });
+            
+            // Assemble dashboard data
+            setDashboardData({
+                stats: {
+                    dailySales: dailySalesTotal,
+                    monthToDate: monthSalesTotal,
+                    totalProducts: allProducts.length,
+                    pendingOrders: 0, // Inahitaji logic ya Procurement
+                },
+                categories: categoryData
+            });
+        } catch (error) {
+            console.error('Error loading dashboard data:', error);
+            // Fallback to minimal sample data bila Sales/Low Stock details
+            setDashboardData({
+                stats: {
+                    dailySales: 120.00, 
+                    monthToDate: 5000.00, 
+                    totalProducts: 150, 
+                    pendingOrders: 5, 
+                },
+                categories: [
+                    { name: 'Engine Parts', count: 5, color: CATEGORY_COLORS.Engine },
+                    { name: 'Brake System', count: 3, color: CATEGORY_COLORS.Brakes },
+                ]
+            });
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
+        }
+    };
 
-            <DashboardCard
-              title="Total Products"
-              value={dashboardData.stats.totalProducts}
-              iconName="package-variant"
-              iconColor="#FF9800"
-              color="#FFF3E0"
-            />
+    useEffect(() => {
+        loadDashboardData();
+    }, []);
 
-            <DashboardCard
-              title="Low Stock Items"
-              value={dashboardData.lowStock.length}
-              iconName="alert-circle"
-              iconColor="#F44336"
-              color="#FFEBEE"
-            />
-          </View>
+    const onRefresh = () => {
+        setRefreshing(true);
+        loadDashboardData();
+    };
+    
+    // Utendaji wa kutengeneza format ya pesa
+    const formatCurrency = (amount: number): string => {
+        return new Intl.NumberFormat('en-US', {
+            style: 'currency',
+            currency: 'TZS', // au USD, n.k.
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0
+        }).format(amount);
+    };
 
-          {/* Charts Section - Admin Only */}
-          {isAdmin() && dashboardData.categories.length > 0 && (
-            <InventorySummaryChart categories={dashboardData.categories} />
-          )}
-          
-          {/* Recent Sales */}
-          <ThemedView style={styles.section}>
-            <ThemedText type="subtitle">Recent Sales</ThemedText>
-            {dashboardData.recentSales.length > 0 ? (
-              dashboardData.recentSales.map(sale => (
-                <ThemedView key={sale.id} style={styles.saleItem}>
-                  <View>
-                    <ThemedText type="defaultSemiBold">{sale.product_name}</ThemedText>
-                    <ThemedText style={styles.dateText}>{sale.date}</ThemedText>
-                  </View>
-                  <ThemedText type="defaultSemiBold">${sale.total_amount.toFixed(2)}</ThemedText>
-                </ThemedView>
-              ))
-            ) : (
-              <ThemedView style={styles.emptyState}>
-                <ThemedText>No recent sales to display</ThemedText>
-              </ThemedView>
-            )}
-            {dashboardData.recentSales.length > 0 && hasPermission('sales:read') && (
-              <TouchableOpacity
-                onPress={() => router.navigate('/screens/Sales/SalesHistory' as any)}
-              >
-                <ThemedText style={styles.viewAllText}>View All Sales</ThemedText>
-              </TouchableOpacity>
-            )}
-          </ThemedView>
+    // Quick Action data
+    const quickActionsData = [
+        { 
+            name: 'New Sale', 
+            icon: 'cart-plus', 
+            color: PRIMARY_COLOR, 
+            route: '/screens/Sales/PointOfSale',
+            permission: 'sales:create' 
+        },
+        { 
+            name: 'Add Item', 
+            icon: 'plus-box', 
+            color: ACCENT_COLOR, 
+            route: '/screens/Inventory/AddItem', 
+            permission: 'inventory:create' 
+        },
+        { 
+            name: 'View Inventory', 
+            icon: 'archive', 
+            color: '#4CAF50', // Kijani
+            route: '/screens/Inventory/AllItems', 
+            permission: 'inventory:read' 
+        },
+        { 
+            name: 'Create PO', 
+            icon: 'truck-fast', 
+            color: '#FF4081', // Pink
+            route: '/screens/Procurement/NewPO', 
+            permission: 'procurement:create' 
+        },
+    ];
 
-          {/* Low Stock Alert */}
-          <ThemedView style={[styles.section, styles.alertSection]}>
-            <View style={styles.sectionHeader}>
-              <MaterialCommunityIcons name="alert-outline" size={20} color="#F44336" />
-              <ThemedText type="subtitle">Low Stock Alerts</ThemedText>
+    return (
+        <ScrollView 
+            style={[styles.container, { backgroundColor: LOGIN_SCREEN_BACKGROUND }]} 
+            refreshControl={
+                <RefreshControl 
+                    refreshing={refreshing} 
+                    onRefresh={onRefresh} 
+                    tintColor="#FFFFFF" 
+                />
+            }
+        >
+            <ThemedView style={[styles.header, { backgroundColor: LOGIN_SCREEN_BACKGROUND }]}> 
+                <ThemedText style={[styles.appTitle, { color: 'white' }]} type="title">Luhega Auto Spare</ThemedText>
+                <ThemedText style={[styles.appSubtitle, { color: 'white' }]}>Dashboard Overview</ThemedText>
+            </ThemedView>
+            
+            <View style={styles.content}>
+                {loading && !dashboardData ? (
+                    <ThemedView style={styles.loadingContainer}>
+                        <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+                    </ThemedView>
+                ) : dashboardData ? (
+                    <View>
+                        {/* Quick Actions */}
+                        <ThemedView style={[styles.quickActions, styles.cardShadow, { backgroundColor: CARD_BACKGROUND }]}>
+                            {quickActionsData.filter(action => hasPermission(action.permission)).map((action, index) => (
+                                <TouchableOpacity
+                                    key={index}
+                                    style={styles.actionButton} 
+                                    onPress={() => router.navigate(action.route as any)}
+                                >
+                                    <MaterialCommunityIcons name={action.icon as any} size={28} color={action.color} />
+                                    <ThemedText style={[styles.actionButtonText, { color: 'white', opacity: 1 }]}>{action.name}</ThemedText>
+                                </TouchableOpacity>
+                            ))}
+                        </ThemedView>
+                        
+                        {/* Stats Cards */}
+                        <View style={styles.statsGrid}>
+                            <DashboardCard
+                                title="Daily Sales"
+                                value={formatCurrency(dashboardData.stats.dailySales)}
+                                iconName="cash-multiple"
+                                iconColor="#4CAF50"
+                                color={CARD_BACKGROUND}
+                                textColor="#FFFFFF"
+                            />
+                            
+                            <DashboardCard
+                                title="Month Total"
+                                value={formatCurrency(dashboardData.stats.monthToDate)}
+                                iconName="calendar-month"
+                                iconColor={PRIMARY_COLOR}
+                                color={CARD_BACKGROUND}
+                                textColor="#FFFFFF"
+                            />
+
+                            <DashboardCard
+                                title="Total Products"
+                                value={String(dashboardData.stats.totalProducts)} 
+                                iconName="package-variant"
+                                iconColor={ACCENT_COLOR}
+                                color={CARD_BACKGROUND}
+                                textColor="#FFFFFF"
+                            />
+
+                            <DashboardCard
+                                title="Pending Orders"
+                                value={String(dashboardData.stats.pendingOrders)}
+                                iconName="truck-delivery"
+                                iconColor="#FF4081" 
+                                color={CARD_BACKGROUND}
+                                textColor="#FFFFFF"
+                            />
+                        </View>
+
+                        {/* Charts Section - Admin Only */}
+                        {isAdmin() && dashboardData.categories.length > 0 && (
+                            <ThemedView style={[styles.chartSection, styles.cardShadow, { backgroundColor: CARD_BACKGROUND }]}>
+                                <ThemedText type="subtitle" style={[styles.sectionTitle, { color: 'white' }]}>Inventory Breakdown</ThemedText>
+                                <InventorySummaryChart categories={dashboardData.categories} />
+                            </ThemedView>
+                        )}
+                        
+                    </View> 
+                ) : (
+                    <ThemedView style={styles.errorContainer}>
+                        <MaterialCommunityIcons name="alert-circle" size={48} color="#FF4081" />
+                        <ThemedText style={{ marginTop: 10, color: 'white' }}>Failed to load dashboard data</ThemedText>
+                        <TouchableOpacity style={styles.retryButton} onPress={loadDashboardData}>
+                            <ThemedText style={styles.retryButtonText}>Retry</ThemedText>
+                        </TouchableOpacity>
+                    </ThemedView>
+                )}
             </View>
-            {dashboardData.lowStock.length > 0 ? (
-              dashboardData.lowStock.map(item => (
-                <ThemedView key={item.id} style={styles.lowStockItem}>
-                  <ThemedText type="defaultSemiBold">{item.name}</ThemedText>
-                  <View style={styles.stockInfo}>
-                    <ThemedText>Qty: {item.quantity}</ThemedText>
-                    <ThemedText style={styles.reorderLevel}>Reorder: {item.reorderLevel}</ThemedText>
-                  </View>
-                </ThemedView>
-              ))
-            ) : (
-              <ThemedView style={styles.emptyState}>
-                <ThemedText>No low stock items to display</ThemedText>
-              </ThemedView>
-            )}
-          </ThemedView>
-
-          {/* Quick Actions */}
-          <ThemedView style={styles.quickActions}>
-            {hasPermission('sales:create') && (
-              <TouchableOpacity
-                onPress={() => router.navigate('/screens/Sales/NewSale' as any)}
-              >
-                <MaterialCommunityIcons name="cart-plus" size={24} color="#2196F3" />
-                <ThemedText style={styles.actionButtonText}>New Sale</ThemedText>
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity
-              onPress={() => router.navigate('/screens/Inventory/ScanItem' as any)}
-            >
-              <MaterialCommunityIcons name="barcode-scan" size={24} color="#4CAF50" />
-              <ThemedText style={styles.actionButtonText}>Scan Item</ThemedText>
-            </TouchableOpacity>
-            {hasPermission('inventory:create') && (
-              <TouchableOpacity
-                onPress={() => router.navigate('/screens/Inventory/AddItem' as any)}
-              >
-                <MaterialCommunityIcons name="plus-box" size={24} color="#FF9800" />
-                <ThemedText style={styles.actionButtonText}>Add Item</ThemedText>
-              </TouchableOpacity>
-            )}
-          </ThemedView>
-        </>
-      ) : (
-        <ThemedView style={styles.errorContainer}>
-          <MaterialCommunityIcons name="alert-circle" size={48} color="#F44336" />
-          <ThemedText style={styles.errorText}>Failed to load dashboard data</ThemedText>
-          <TouchableOpacity style={styles.retryButton} onPress={loadDashboardData}>
-            <ThemedText style={styles.retryButtonText}>Retry</ThemedText>
-          </TouchableOpacity>
-        </ThemedView>
-      )}
-    </ScrollView>
-  );
+        </ScrollView>
+    );
 }
 
+// --- STYLESHEET ILIYOBUNIWA KWA DARK THEME ---
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    padding: 16,
-  },
-  header: {
-    marginBottom: 16,
-    paddingTop: 40,
-  },
-  statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  statCard: {
-    width: '48%',
-    padding: 16,
-    borderRadius: 8,
-    marginBottom: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statLabel: {
-    fontSize: 12,
-    marginTop: 4,
-    opacity: 0.7,
-  },
-  section: {
-    borderRadius: 8,
-    padding: 16,
-    marginBottom: 16,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  alertSection: {
-    borderLeftWidth: 4,
-    borderLeftColor: '#F44336',
-  },
-  saleItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
-  },
-  dateText: {
-    fontSize: 12,
-    opacity: 0.6,
-  },
-  lowStockItem: {
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
-  },
-  stockInfo: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 4,
-  },
-  reorderLevel: {
-    opacity: 0.6,
-  },
-  viewAllButton: {
-    alignItems: 'center',
-    paddingVertical: 8,
-    marginTop: 8,
-  },
-  viewAllText: {
-    color: '#2196F3',
-  },
-  quickActions: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  actionButton: {
-    alignItems: 'center',
-    padding: 12,
-    borderRadius: 8,
-    flex: 1,
-    marginHorizontal: 4,
-  },
-  actionButtonText: {
-    marginTop: 4,
-    fontSize: 12,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 40,
-  },
-  loadingText: {
-    marginTop: 16,
-    fontSize: 16,
-  },
-  emptyState: {
-    padding: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#F5F5F5',
-    borderRadius: 8,
-  },
-  errorContainer: {
-    padding: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  errorText: {
-    marginTop: 16,
-    marginBottom: 24,
-    fontSize: 16,
-  },
-  retryButton: {
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    backgroundColor: '#2196F3',
-    borderRadius: 8,
-  },
-  retryButtonText: {
-    color: 'white',
-    fontWeight: 'bold',
-  }
+    // --- Global Styles ---
+    container: {
+        flex: 1,
+    },
+    content: {
+        paddingHorizontal: 16, 
+        paddingBottom: 20,
+    },
+    
+    // --- Header ---
+    header: {
+        paddingTop: Platform.OS === 'ios' ? 50 : 20,
+        paddingHorizontal: 16,
+        paddingBottom: 20,
+        marginBottom: 8,
+    },
+    appTitle: {
+        fontSize: 28,
+        fontWeight: 'bold',
+    },
+    appSubtitle: {
+        fontSize: 16,
+        opacity: 0.8,
+    },
+
+    // --- Card Shadow ---
+    cardShadow: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 5,
+        elevation: 6, 
+    },
+
+    // --- Quick Actions ---
+    quickActions: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        marginBottom: 20,
+        padding: 8,
+        borderRadius: 12,
+    },
+    actionButton: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 12,
+        flex: 1, 
+        marginHorizontal: 4,
+        backgroundColor: 'transparent', 
+    },
+    actionButtonText: {
+        marginTop: 4,
+        fontSize: 11, 
+        fontWeight: '600',
+        textAlign: 'center',
+    },
+
+    // --- Stats Grid ---
+    statsGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        marginBottom: 20,
+    },
+    
+    // --- Chart Section ---
+    chartSection: {
+        borderRadius: 12,
+        padding: 16,
+        marginBottom: 20,
+    },
+    sectionTitle: {
+        marginBottom: 10,
+        fontSize: 18,
+        fontWeight: 'bold',
+    },
+    
+    // --- Loading & Error States ---
+    loadingContainer: {
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 40,
+        backgroundColor: 'transparent',
+    },
+    errorContainer: {
+        padding: 40,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'transparent',
+    },
+    retryButton: {
+        paddingVertical: 12,
+        paddingHorizontal: 24,
+        backgroundColor: PRIMARY_COLOR,
+        borderRadius: 8,
+        marginTop: 20,
+    },
+    retryButtonText: {
+        color: '#121212', 
+        fontWeight: 'bold',
+    }
 });
